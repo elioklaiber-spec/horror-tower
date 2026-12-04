@@ -770,7 +770,7 @@ namespace HorrorTower
             // mini-carte en bas à droite
             if (minimaps[fl] == null) minimaps[fl] = Minimap.Build(tower, fl, heliCell);
             // carrée, limitée aux 3 × 3 pièces autour de celle où l'on se trouve (9 pièces au maximum)
-            float ms = 140f;
+            float ms = 100f;
             var mr = new Rect(w - ms - 16, h - ms - 16, ms, ms);
             var ppos = player.transform.position;
             var pc = Tower.CellOf(ppos);
