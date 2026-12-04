@@ -106,6 +106,11 @@ namespace HorrorTower
             lightPivot = Parts.Pivot(camT, new Vector3(0.12f, -0.12f, 0.1f), "FaisceauLampe");
             spot = Beam.Create(lightPivot, 50f, 60f, 360f, new Color(1f, 0.93f, 0.8f), out lampCone);
 
+            // halo doux autour du joueur : on distingue ce qui est proche, même hors du faisceau
+            var aura = Parts.Pivot(camT, new Vector3(0, 0.2f, 0), "Halo").gameObject.AddComponent<Light>();
+            aura.type = LightType.Point; aura.range = 13f; aura.intensity = 6f;
+            aura.color = new Color(0.85f, 0.88f, 0.95f); aura.shadows = LightShadows.None;
+
             hand = Parts.Pivot(camT, handBase, "Main");
             BuildLamp();
             BuildGun();
