@@ -27,6 +27,7 @@ namespace HorrorTower
         float speed; Vector3 lastPos;
         Transform lLeg, rLeg; float phase;
         public bool alive = true;
+        public byte hp = 100;
 
         public static RemotePlayer Create(Transform parent, ulong id, string name, int skin, Mats m, Vector3 pos)
         {

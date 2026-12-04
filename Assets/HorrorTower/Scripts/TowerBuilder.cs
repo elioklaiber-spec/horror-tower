@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -148,12 +149,13 @@ namespace HorrorTower
                     var cell = new Vector2Int(x, z);
                     var ctr = Tower.CellCenter(f, cell);
                     // néon mort au plafond
-                    if (Random.value < 0.7f)
+                    if (Random.value < 0.85f)
                     {
                         var p = ctr + new Vector3(Random.Range(-1f, 1f), 0, Random.Range(-1f, 1f));
                         float drop = Random.value < 0.12f ? Random.Range(0.4f, 1.2f) : 0f; // néon décroché
                         t.lamps[f].Add(new Vector3(p.x, y + 3.58f - drop, p.z));
-                        gb.Box(new Vector3(p.x - 0.6f, y + 3.6f - drop, p.z - 0.15f), new Vector3(p.x + 0.6f, y + 3.7f - drop, p.z + 0.15f), m.metal, false, 1f);
+                        gb.Box(new Vector3(p.x - 0.62f, y + 3.6f - drop, p.z - 0.17f), new Vector3(p.x + 0.62f, y + 3.7f - drop, p.z + 0.17f), m.metal, false, 1f);
+                        gb.Box(new Vector3(p.x - 0.58f, y + 3.585f - drop, p.z - 0.13f), new Vector3(p.x + 0.58f, y + 3.6f - drop, p.z + 0.13f), m.diffuser, false, 1f); // plafonnier éteint
                         if (drop > 0) gb.Box(new Vector3(p.x - 0.01f, y + 3.7f - drop, p.z - 0.01f), new Vector3(p.x + 0.01f, y + 3.7f, p.z + 0.01f), m.black, false, 1f);
                     }
                     if (Random.value < 0.4f) Blood(m, parent, ctr + new Vector3(Random.Range(-4f, 4f), 0.004f, Random.Range(-4f, 4f)), Random.Range(0.6f, 2.4f));
@@ -166,23 +168,220 @@ namespace HorrorTower
                         }
                     if (t.IsStairCell(f, cell)) continue;
 
-                    // gros mobilier dans les coins (les axes centraux restent libres pour les passages)
-                    int props = Random.Range(0, 3);
-                    for (int i = 0; i < props; i++)
+                    // chaque pièce a une fonction : bureau, réserve, infirmerie… (les axes centraux restent libres)
+                    RoomTheme(gb, m, ctr, y, Random.Range(0, 8));
+                    // papiers éparpillés au sol
+                    for (int i = Random.Range(0, 6); i > 0; i--)
                     {
-                        float sx = Random.value < 0.5f ? -1 : 1, sz = Random.value < 0.5f ? -1 : 1;
-                        var p = ctr + new Vector3(sx * Random.Range(2.6f, 3.4f), 0, sz * Random.Range(2.6f, 3.4f));
-                        float r = Random.value;
-                        if (r < 0.4f) Desk(gb, m, p, y, Random.value < 0.5f);
-                        else if (r < 0.65f) Box(gb, m.metal, p, y, new Vector3(0.45f, 1.4f, 0.3f)); // armoire
-                        else if (r < 0.85f)
-                        {
-                            Box(gb, m.wood, p, y, new Vector3(0.4f, 0.8f, 0.4f));
-                            if (Random.value < 0.5f) Box(gb, m.wood, p + new Vector3(0.05f, 0.8f, -0.05f), y + 0.8f, new Vector3(0.35f, 0.7f, 0.35f), true);
-                        }
-                        else Box(gb, m.metal, p, y, new Vector3(0.3f, 0.9f, 0.3f)); // fût
+                        var p = ctr + new Vector3(Random.Range(-4.5f, 4.5f), 0, Random.Range(-4.5f, 4.5f));
+                        float a = Random.Range(0.1f, 0.16f), b = Random.Range(0.14f, 0.2f);
+                        gb.Box(new Vector3(p.x - a, y + 0.002f, p.z - b), new Vector3(p.x + a, y + 0.006f, p.z + b), m.paper, false, 0.5f);
                     }
                 }
+        }
+
+        // ---------- pièces à thème ----------
+        // Coordonnées « depuis le coin » : lx/lz = distance au mur (0..3.6 m), le reste de la pièce reste libre.
+        static void Q(GeometryBuilder gb, Vector3 ctr, float y, float sx, float sz,
+                      float lx0, float y0, float lz0, float lx1, float y1, float lz1, Material mat, bool col = true, float uv = 1f)
+        {
+            float half = Tower.Cell / 2f;
+            float xa = ctr.x + sx * (half - lx0), xb = ctr.x + sx * (half - lx1);
+            float za = ctr.z + sz * (half - lz0), zb = ctr.z + sz * (half - lz1);
+            gb.Box(new Vector3(Mathf.Min(xa, xb), y + y0, Mathf.Min(za, zb)), new Vector3(Mathf.Max(xa, xb), y + y1, Mathf.Max(za, zb)), mat, col, uv);
+        }
+
+        static void RoomTheme(GeometryBuilder gb, Mats m, Vector3 ctr, float y, int theme)
+        {
+            // les 4 coins, dans un ordre aléatoire ; on en meuble 2 à 4
+            var corners = new List<(float, float)> { (-1, -1), (-1, 1), (1, -1), (1, 1) };
+            for (int i = 3; i > 0; i--) { int j = Random.Range(0, i + 1); (corners[i], corners[j]) = (corners[j], corners[i]); }
+            int used = Random.Range(2, 5);
+            for (int c = 0; c < used; c++)
+            {
+                var (sx, sz) = corners[c];
+                bool alongX = Random.value < 0.5f; // le meuble longe le mur « x » ou le mur « z »
+                switch (theme)
+                {
+                    case 0: OfficeCorner(gb, m, ctr, y, sx, sz, alongX); break;
+                    case 1: StorageCorner(gb, m, ctr, y, sx, sz, alongX); break;
+                    case 2: BreakRoomCorner(gb, m, ctr, y, sx, sz, c); break;
+                    case 3: ArchiveCorner(gb, m, ctr, y, sx, sz, alongX); break;
+                    case 4: InfirmaryCorner(gb, m, ctr, y, sx, sz, alongX); break;
+                    case 5: LoungeCorner(gb, m, ctr, y, sx, sz, c); break;
+                    case 6: LockerCorner(gb, m, ctr, y, sx, sz, alongX); break;
+                    default: WreckCorner(gb, m, ctr, y, sx, sz); break;
+                }
+                // affiche défraîchie au mur
+                if (Random.value < 0.45f)
+                {
+                    var poster = m.posters[Random.Range(0, m.posters.Length)];
+                    float o = Random.Range(0.8f, 2.2f), w2 = Random.Range(0.25f, 0.45f), hh = Random.Range(0.35f, 0.6f);
+                    if (Random.value < 0.5f) Q(gb, ctr, y, sx, sz, 0.15f, 1.5f - hh, o - w2, 0.17f, 1.5f + hh, o + w2, poster, false, 1f);
+                    else Q(gb, ctr, y, sx, sz, o - w2, 1.5f - hh, 0.15f, o + w2, 1.5f + hh, 0.17f, poster, false, 1f);
+                }
+            }
+        }
+
+        // Boîte « le long d'un mur » : a = distance au mur (profondeur), b = position le long du mur.
+        static void W(GeometryBuilder gb, Vector3 ctr, float y, float sx, float sz, bool alongX,
+                      float a0, float y0, float b0, float a1, float y1, float b1, Material mat, bool col = true)
+        {
+            if (alongX) Q(gb, ctr, y, sx, sz, a0, y0, b0, a1, y1, b1, mat, col);
+            else Q(gb, ctr, y, sx, sz, b0, y0, a0, b1, y1, a1, mat, col);
+        }
+
+        static void OfficeCorner(GeometryBuilder gb, Mats m, Vector3 ctr, float y, float sx, float sz, bool ax)
+        {
+            W(gb, ctr, y, sx, sz, ax, 0.2f, 0.72f, 0.4f, 1.0f, 0.77f, 2.2f, m.wood);                 // plateau du bureau
+            W(gb, ctr, y, sx, sz, ax, 0.25f, 0f, 0.45f, 0.95f, 0.72f, 0.5f, m.metal, false);          // pieds (panneaux)
+            W(gb, ctr, y, sx, sz, ax, 0.25f, 0f, 2.1f, 0.95f, 0.72f, 2.15f, m.metal, false);
+            W(gb, ctr, y, sx, sz, ax, 0.3f, 0.77f, 1.0f, 0.36f, 1.2f, 1.6f, m.darkPlastic, false);    // écran
+            W(gb, ctr, y, sx, sz, ax, 0.36f, 0.77f, 1.25f, 0.5f, 0.82f, 1.35f, m.darkPlastic, false); // pied d'écran
+            W(gb, ctr, y, sx, sz, ax, 0.55f, 0.77f, 1.05f, 0.7f, 0.79f, 1.55f, m.plastic, false);     // clavier
+            if (Random.value < 0.7f) W(gb, ctr, y, sx, sz, ax, 0.4f, 0.77f, 1.8f, 0.7f, 0.79f, 2.05f, m.paper, false); // dossiers
+            // chaise (parfois renversée)
+            if (Random.value < 0.75f)
+            {
+                W(gb, ctr, y, sx, sz, ax, 1.2f, 0.42f, 1.05f, 1.7f, 0.48f, 1.55f, m.fabric);
+                W(gb, ctr, y, sx, sz, ax, 1.65f, 0.48f, 1.05f, 1.72f, 1.05f, 1.55f, m.fabric, false);
+                W(gb, ctr, y, sx, sz, ax, 1.42f, 0f, 1.27f, 1.48f, 0.42f, 1.33f, m.metal, false);
+            }
+            else W(gb, ctr, y, sx, sz, ax, 1.4f, 0f, 2.4f, 1.95f, 0.5f, 2.9f, m.fabric);
+            if (Random.value < 0.4f) PlantInCorner(gb, m, ctr, y, sx, sz);
+        }
+
+        static void StorageCorner(GeometryBuilder gb, Mats m, Vector3 ctr, float y, float sx, float sz, bool ax)
+        {
+            // étagère métallique à 4 niveaux chargée de cartons
+            W(gb, ctr, y, sx, sz, ax, 0.15f, 0f, 0.3f, 0.75f, 2.2f, 0.35f, m.metal);
+            W(gb, ctr, y, sx, sz, ax, 0.15f, 0f, 2.55f, 0.75f, 2.2f, 2.6f, m.metal);
+            for (int l = 0; l < 4; l++)
+            {
+                float yy = 0.1f + l * 0.65f;
+                W(gb, ctr, y, sx, sz, ax, 0.15f, yy, 0.3f, 0.75f, yy + 0.04f, 2.6f, m.metal, false);
+                float b = 0.4f;
+                while (b < 2.4f)
+                {
+                    float len = Random.Range(0.3f, 0.6f), hgt = Random.Range(0.25f, 0.5f);
+                    if (Random.value < 0.8f) W(gb, ctr, y, sx, sz, ax, 0.2f, yy + 0.04f, b, Random.Range(0.5f, 0.7f), yy + 0.04f + hgt, Mathf.Min(b + len, 2.5f), m.cardboard, false);
+                    b += len + 0.05f;
+                }
+            }
+            // cartons empilés au sol
+            for (int i = Random.Range(1, 4); i > 0; i--)
+            {
+                float a = Random.Range(1.0f, 2.6f), b2 = Random.Range(0.8f, 2.6f), s = Random.Range(0.25f, 0.4f);
+                int stack = Random.Range(1, 4);
+                for (int k = 0; k < stack; k++) W(gb, ctr, y, sx, sz, ax, a - s, k * s * 1.6f, b2 - s, a + s, (k + 1) * s * 1.6f, b2 + s, m.cardboard);
+            }
+        }
+
+        static void BreakRoomCorner(GeometryBuilder gb, Mats m, Vector3 ctr, float y, float sx, float sz, int idx)
+        {
+            if (idx == 0) // frigo + micro-ondes sur un meuble
+            {
+                Q(gb, ctr, y, sx, sz, 0.2f, 0f, 0.3f, 0.9f, 1.85f, 1.0f, m.plastic);
+                Q(gb, ctr, y, sx, sz, 0.88f, 1.1f, 0.85f, 0.92f, 1.6f, 0.9f, m.metal, false); // poignée
+                Q(gb, ctr, y, sx, sz, 0.2f, 0f, 1.1f, 0.8f, 0.9f, 2.6f, m.wood);
+                Q(gb, ctr, y, sx, sz, 0.2f, 0.9f, 1.1f, 0.8f, 0.94f, 2.6f, m.metal, false);    // plan de travail
+                Q(gb, ctr, y, sx, sz, 0.25f, 0.94f, 1.3f, 0.65f, 1.22f, 1.8f, m.plastic, false);
+                Q(gb, ctr, y, sx, sz, 0.25f, 0.94f, 2.0f, 0.6f, 0.96f, 2.4f, m.metal, false);   // évier
+            }
+            else // table ronde (carrée) et chaises
+            {
+                Q(gb, ctr, y, sx, sz, 1.0f, 0.72f, 1.0f, 2.2f, 0.76f, 2.2f, m.wood);
+                Q(gb, ctr, y, sx, sz, 1.55f, 0f, 1.55f, 1.65f, 0.72f, 1.65f, m.metal, false);
+                Q(gb, ctr, y, sx, sz, 0.4f, 0.45f, 1.35f, 0.85f, 0.5f, 1.85f, m.plastic);
+                Q(gb, ctr, y, sx, sz, 1.35f, 0.45f, 0.4f, 1.85f, 0.5f, 0.85f, m.plastic);
+                if (Random.value < 0.6f) Q(gb, ctr, y, sx, sz, 1.4f, 0.76f, 1.4f, 1.5f, 0.88f, 1.5f, m.plastic, false); // tasse
+            }
+        }
+
+        static void ArchiveCorner(GeometryBuilder gb, Mats m, Vector3 ctr, float y, float sx, float sz, bool ax)
+        {
+            int n = Random.Range(3, 6);
+            for (int i = 0; i < n; i++)
+            {
+                float b = 0.3f + i * 0.55f;
+                W(gb, ctr, y, sx, sz, ax, 0.15f, 0f, b, 0.8f, 1.35f, b + 0.5f, m.metal);
+                for (int d = 0; d < 4; d++) // tiroirs (dont certains ouverts)
+                {
+                    float open = Random.value < 0.15f ? 0.35f : 0f;
+                    W(gb, ctr, y, sx, sz, ax, 0.78f, 0.08f + d * 0.32f, b + 0.05f, 0.82f + open, 0.36f + d * 0.32f, b + 0.45f, m.metal, false);
+                }
+            }
+            if (Random.value < 0.6f) // dossiers tombés
+                for (int i = 0; i < 4; i++) W(gb, ctr, y, sx, sz, ax, 1.0f + i * 0.2f, 0.002f, 0.5f + i * 0.35f, 1.3f + i * 0.2f, 0.02f, 0.75f + i * 0.35f, m.paper, false);
+        }
+
+        static void InfirmaryCorner(GeometryBuilder gb, Mats m, Vector3 ctr, float y, float sx, float sz, bool ax)
+        {
+            W(gb, ctr, y, sx, sz, ax, 0.2f, 0.35f, 0.3f, 1.1f, 0.42f, 2.4f, m.metal);          // cadre du lit
+            W(gb, ctr, y, sx, sz, ax, 0.25f, 0.42f, 0.35f, 1.05f, 0.6f, 2.35f, m.mattress);    // matelas
+            W(gb, ctr, y, sx, sz, ax, 0.3f, 0.6f, 0.4f, 1.0f, 0.72f, 0.75f, m.mattress, false); // oreiller
+            W(gb, ctr, y, sx, sz, ax, 0.2f, 0f, 0.3f, 1.1f, 1.0f, 0.35f, m.metal, false);     // tête de lit
+            for (int i = 0; i < 4; i++) W(gb, ctr, y, sx, sz, ax, i < 2 ? 0.22f : 1.05f, 0f, i % 2 == 0 ? 0.35f : 2.3f, i < 2 ? 0.27f : 1.1f, 0.35f, i % 2 == 0 ? 0.4f : 2.35f, m.metal, false);
+            W(gb, ctr, y, sx, sz, ax, 1.4f, 0f, 0.6f, 1.45f, 1.9f, 0.65f, m.metal, false);    // pied à perfusion
+            W(gb, ctr, y, sx, sz, ax, 1.36f, 1.6f, 0.56f, 1.5f, 1.8f, 0.7f, m.plastic, false); // poche
+            if (Random.value < 0.5f) W(gb, ctr, y, sx, sz, ax, 0.4f, 0.605f, 1.2f, 0.9f, 0.61f, 1.9f, m.blood, false);
+        }
+
+        static void LoungeCorner(GeometryBuilder gb, Mats m, Vector3 ctr, float y, float sx, float sz, int idx)
+        {
+            if (idx % 2 == 0) // canapé d'angle + table basse
+            {
+                Q(gb, ctr, y, sx, sz, 0.2f, 0f, 0.2f, 0.95f, 0.45f, 2.8f, m.fabric);
+                Q(gb, ctr, y, sx, sz, 0.15f, 0.45f, 0.2f, 0.4f, 0.95f, 2.8f, m.fabric, false);
+                Q(gb, ctr, y, sx, sz, 0.2f, 0.45f, 2.6f, 0.95f, 0.65f, 2.8f, m.fabric, false);
+                Q(gb, ctr, y, sx, sz, 1.3f, 0f, 0.8f, 2.0f, 0.4f, 2.0f, m.wood);
+                if (Random.value < 0.6f) Q(gb, ctr, y, sx, sz, 1.4f, 0.4f, 1.2f, 1.7f, 0.42f, 1.5f, m.paper, false);
+            }
+            else // meuble télé
+            {
+                Q(gb, ctr, y, sx, sz, 0.2f, 0f, 0.4f, 0.7f, 0.55f, 2.2f, m.wood);
+                Q(gb, ctr, y, sx, sz, 0.3f, 0.55f, 0.6f, 0.4f, 1.25f, 2.0f, m.darkPlastic, false);
+                PlantInCorner(gb, m, ctr, y, sx, sz);
+            }
+        }
+
+        static void LockerCorner(GeometryBuilder gb, Mats m, Vector3 ctr, float y, float sx, float sz, bool ax)
+        {
+            int n = Random.Range(3, 6);
+            for (int i = 0; i < n; i++)
+            {
+                float b = 0.25f + i * 0.48f;
+                W(gb, ctr, y, sx, sz, ax, 0.15f, 0f, b, 0.6f, 1.9f, b + 0.45f, m.lockerPaint);
+                for (int s = 0; s < 3; s++) W(gb, ctr, y, sx, sz, ax, 0.6f, 1.55f + s * 0.06f, b + 0.12f, 0.61f, 1.57f + s * 0.06f, b + 0.33f, m.black, false); // aérations
+                if (Random.value < 0.2f) W(gb, ctr, y, sx, sz, ax, 0.6f, 0.05f, b + 0.4f, 1.0f, 1.85f, b + 0.43f, m.lockerPaint, false); // porte ouverte
+            }
+            W(gb, ctr, y, sx, sz, ax, 1.2f, 0.4f, 0.4f, 1.55f, 0.46f, 2.4f, m.wood); // banc
+            W(gb, ctr, y, sx, sz, ax, 1.33f, 0f, 0.5f, 1.42f, 0.4f, 0.6f, m.metal, false);
+            W(gb, ctr, y, sx, sz, ax, 1.33f, 0f, 2.2f, 1.42f, 0.4f, 2.3f, m.metal, false);
+        }
+
+        static void WreckCorner(GeometryBuilder gb, Mats m, Vector3 ctr, float y, float sx, float sz)
+        {
+            // pièce saccagée : meubles renversés, gravats, planches
+            Q(gb, ctr, y, sx, sz, 0.3f, 0f, 0.4f, 1.9f, 0.08f, 1.3f, m.wood);           // bureau renversé (plateau au sol)
+            Q(gb, ctr, y, sx, sz, 0.35f, 0.08f, 0.45f, 0.42f, 0.8f, 0.52f, m.metal, false);
+            Q(gb, ctr, y, sx, sz, 1.8f, 0.08f, 1.2f, 1.87f, 0.8f, 1.27f, m.metal, false);
+            for (int i = 0; i < 6; i++)
+            {
+                float a = Random.Range(0.3f, 3.2f), b = Random.Range(0.3f, 3.2f), s = Random.Range(0.1f, 0.35f);
+                Q(gb, ctr, y, sx, sz, a, 0f, b, a + s, Random.Range(0.05f, 0.3f), b + s * 1.5f, Random.value < 0.6f ? m.concrete : m.wood, false);
+            }
+            Q(gb, ctr, y, sx, sz, 0.2f, 0f, 2.6f, 0.3f, 2.4f, 2.75f, m.wood, false); // planche contre le mur
+        }
+
+        static void PlantInCorner(GeometryBuilder gb, Mats m, Vector3 ctr, float y, float sx, float sz)
+        {
+            Q(gb, ctr, y, sx, sz, 0.2f, 0f, 3.0f, 0.55f, 0.45f, 3.35f, m.terracotta);
+            for (int i = 0; i < 5; i++)
+            {
+                float a = 0.37f + Random.Range(-0.15f, 0.15f), b = 3.17f + Random.Range(-0.15f, 0.15f);
+                Q(gb, ctr, y, sx, sz, a - 0.03f, 0.45f, b - 0.03f, a + 0.03f, Random.Range(0.8f, 1.3f), b + 0.03f, m.deadPlant, false);
+            }
         }
 
         static void Box(GeometryBuilder gb, Material mat, Vector3 p, float y, Vector3 half, bool stacked = false)

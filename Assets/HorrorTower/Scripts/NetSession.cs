@@ -312,10 +312,12 @@ namespace HorrorTower
                 r.ReadValueSafe(out Vector3 p); r.ReadValueSafe(out float rad);
                 HorrorGame.I.NoiseLocal(p, rad);
             });
-            cm.RegisterNamedMessageHandler("ht_kill", (s, r) =>
+            cm.RegisterNamedMessageHandler("ht_dmg", (s, r) =>
             {
-                r.ReadValueSafe(out ulong victim); r.ReadValueSafe(out int mid);
-                if (victim == nm.LocalClientId) HorrorGame.I.Kill(HorrorGame.I.MonsterById(mid));
+                r.ReadValueSafe(out ulong victim); r.ReadValueSafe(out int mid); r.ReadValueSafe(out float dmg);
+                if (victim != nm.LocalClientId) return;
+                var g = HorrorGame.I; var mo = g.MonsterById(mid);
+                if (g.player != null && g.player.Damage(dmg, mo != null ? mo.transform.position : g.player.transform.position)) g.Kill(mo);
             });
             cm.RegisterNamedMessageHandler("ht_esc", (s, r) =>
             {
@@ -365,8 +367,8 @@ namespace HorrorTower
         // client -> hôte : mon état
         void OnPlayerState(ulong s, FastBufferReader r)
         {
-            ReadPlayer(r, out var pos, out float yaw, out float pitch, out byte item, out bool lit, out bool alive);
-            HorrorGame.I.ApplyRemote(s, pos, yaw, pitch, item, lit, alive);
+            ReadPlayer(r, out var pos, out float yaw, out float pitch, out byte item, out bool lit, out bool alive, out byte hp);
+            HorrorGame.I.ApplyRemote(s, pos, yaw, pitch, item, lit, alive, hp);
         }
 
         // hôte -> clients : état de tous les joueurs
@@ -376,21 +378,21 @@ namespace HorrorTower
             for (int i = 0; i < n; i++)
             {
                 r.ReadValueSafe(out ulong id);
-                ReadPlayer(r, out var pos, out float yaw, out float pitch, out byte item, out bool lit, out bool alive);
-                if (id != nm.LocalClientId) HorrorGame.I.ApplyRemote(id, pos, yaw, pitch, item, lit, alive);
+                ReadPlayer(r, out var pos, out float yaw, out float pitch, out byte item, out bool lit, out bool alive, out byte hp);
+                if (id != nm.LocalClientId) HorrorGame.I.ApplyRemote(id, pos, yaw, pitch, item, lit, alive, hp);
             }
         }
 
-        static void WritePlayer(FastBufferWriter w, Vector3 pos, float yaw, float pitch, byte item, bool lit, bool alive)
+        static void WritePlayer(FastBufferWriter w, Vector3 pos, float yaw, float pitch, byte item, bool lit, bool alive, byte hp)
         {
             w.WriteValueSafe(pos); w.WriteValueSafe(yaw); w.WriteValueSafe(pitch);
-            w.WriteValueSafe(item); w.WriteValueSafe(lit); w.WriteValueSafe(alive);
+            w.WriteValueSafe(item); w.WriteValueSafe(lit); w.WriteValueSafe(alive); w.WriteValueSafe(hp);
         }
 
-        static void ReadPlayer(FastBufferReader r, out Vector3 pos, out float yaw, out float pitch, out byte item, out bool lit, out bool alive)
+        static void ReadPlayer(FastBufferReader r, out Vector3 pos, out float yaw, out float pitch, out byte item, out bool lit, out bool alive, out byte hp)
         {
             r.ReadValueSafe(out pos); r.ReadValueSafe(out yaw); r.ReadValueSafe(out pitch);
-            r.ReadValueSafe(out item); r.ReadValueSafe(out lit); r.ReadValueSafe(out alive);
+            r.ReadValueSafe(out item); r.ReadValueSafe(out lit); r.ReadValueSafe(out alive); r.ReadValueSafe(out hp);
         }
 
         void OnMonsters(ulong s, FastBufferReader r)
@@ -423,11 +425,11 @@ namespace HorrorTower
             ToServer("ht_noise", w, NetworkDelivery.Reliable);
         }
 
-        public void SendKill(ulong victim, int monsterId)
+        public void SendDamage(ulong victim, int monsterId, float dmg)
         {
             if (!InGame || !nm.IsServer) return;
-            using var w = W(16); w.WriteValueSafe(victim); w.WriteValueSafe(monsterId);
-            ToClients("ht_kill", w, NetworkDelivery.ReliableSequenced);
+            using var w = W(24); w.WriteValueSafe(victim); w.WriteValueSafe(monsterId); w.WriteValueSafe(dmg);
+            ToClients("ht_dmg", w, NetworkDelivery.ReliableSequenced);
         }
 
         public void SendEscape()
@@ -515,18 +517,18 @@ namespace HorrorTower
                         using var w = W(512);
                         w.WriteValueSafe(all.Count + 1);
                         w.WriteValueSafe(nm.LocalClientId);
-                        WritePlayer(w, pl.transform.position, pl.transform.eulerAngles.y, pl.Pitch, item, pl.AnyLightOn, g.LocalAlive);
+                        WritePlayer(w, pl.transform.position, pl.transform.eulerAngles.y, pl.Pitch, item, pl.AnyLightOn, g.LocalAlive, (byte)Mathf.CeilToInt(pl.hp));
                         foreach (var rp in all)
                         {
                             w.WriteValueSafe(rp.clientId);
-                            WritePlayer(w, rp.transform.position, rp.transform.eulerAngles.y, 0f, 0, rp.target.Lit, rp.alive);
+                            WritePlayer(w, rp.transform.position, rp.transform.eulerAngles.y, 0f, 0, rp.target.Lit, rp.alive, rp.hp);
                         }
                         ToClients("ht_ps", w, NetworkDelivery.UnreliableSequenced);
                     }
                     else
                     {
                         using var w = W(64);
-                        WritePlayer(w, pl.transform.position, pl.transform.eulerAngles.y, pl.Pitch, item, pl.AnyLightOn, g.LocalAlive);
+                        WritePlayer(w, pl.transform.position, pl.transform.eulerAngles.y, pl.Pitch, item, pl.AnyLightOn, g.LocalAlive, (byte)Mathf.CeilToInt(pl.hp));
                         ToServer("ht_p", w, NetworkDelivery.UnreliableSequenced);
                     }
                 }

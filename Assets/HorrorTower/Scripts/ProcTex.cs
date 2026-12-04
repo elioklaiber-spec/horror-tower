@@ -176,7 +176,9 @@ namespace HorrorTower
     public class Mats
     {
         public Material floor, ceiling, wall, concrete, roof, metal, wood, blood, skin, mouth, teeth, eye,
-            exitSign, paint, glass, helipad, yellow, redLamp, greenDot, lensOn, lensOff, emergency, black;
+            exitSign, paint, glass, helipad, yellow, redLamp, greenDot, lensOn, lensOff, emergency, black,
+            paper, plastic, darkPlastic, fabric, cardboard, mattress, lockerPaint, terracotta, deadPlant, diffuser, medkit;
+        public Material[] posters;
 
         static Shader lit;
 
@@ -241,6 +243,25 @@ namespace HorrorTower
             lensOn = Lit("LentilleOn", new Color(0.85f, 0.83f, 0.75f), 0.95f);
             lensOff = Lit("LentilleOff", new Color(0.3f, 0.3f, 0.3f), 0.95f);
             emergency = Emissive("Secours", new Color(0.3f, 0.02f, 0f), new Color(3f, 0.25f, 0.05f));
+
+            paper = Lit("Papier", new Color(0.78f, 0.76f, 0.68f), 0.1f, concT, null);
+            plastic = Lit("Plastique", new Color(0.72f, 0.72f, 0.68f), 0.45f, concT, null);
+            darkPlastic = Lit("PlastiqueNoir", new Color(0.04f, 0.04f, 0.045f), 0.6f);
+            fabric = Lit("Tissu", new Color(0.22f, 0.25f, 0.32f), 0.1f, concT, concN);
+            cardboard = Lit("Carton", new Color(0.62f, 0.45f, 0.26f), 0.15f, concT, concN, 0f, 0.5f);
+            mattress = Lit("Matelas", new Color(0.7f, 0.72f, 0.7f), 0.15f, concT, concN, 0f, 0.4f);
+            lockerPaint = Lit("Casier", new Color(0.25f, 0.35f, 0.32f), 0.45f, metT, metN, 0.4f);
+            terracotta = Lit("TerreCuite", new Color(0.55f, 0.28f, 0.16f), 0.2f, concT, null);
+            deadPlant = Lit("PlanteMorte", new Color(0.24f, 0.2f, 0.1f), 0.1f);
+            diffuser = Lit("Diffuseur", new Color(0.8f, 0.8f, 0.76f), 0.5f);
+            medkit = Emissive("Trousse", new Color(0.85f, 0.85f, 0.85f), new Color(0.06f, 0.06f, 0.06f));
+            posters = new[]
+            {
+                Lit("Affiche1", new Color(0.55f, 0.18f, 0.12f), 0.2f, concT, null),
+                Lit("Affiche2", new Color(0.18f, 0.32f, 0.45f), 0.2f, concT, null),
+                Lit("Affiche3", new Color(0.62f, 0.56f, 0.3f), 0.2f, concT, null),
+                Lit("Affiche4", new Color(0.3f, 0.42f, 0.25f), 0.2f, concT, null),
+            };
 
             blood = Lit("Sang", Color.white, 0.85f, ProcTex.Blood());
             blood.SetFloat("_AlphaClip", 1f);

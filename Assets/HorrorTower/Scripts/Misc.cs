@@ -71,6 +71,36 @@ namespace HorrorTower
         }
     }
 
+    /// <summary>Trousse de soins (médicaments) : rend 40 PV, ramassée en passant dessus si on est blessé.</summary>
+    public class MedkitPickup : MonoBehaviour
+    {
+        void Update()
+        {
+            var g = HorrorGame.I;
+            if (g == null || g.player == null || g.player.hp >= PlayerController.MaxHp) return;
+            if (Vector3.Distance(g.player.transform.position + Vector3.up * 0.5f, transform.position) < 1.4f)
+            {
+                g.player.Heal(40f);
+                g.Show("Médicaments : +40 PV", 2.5f);
+                g.player.PlayClick();
+                Destroy(gameObject);
+            }
+        }
+
+        public static void Create(Transform parent, Vector3 pos, Mats m)
+        {
+            var root = new GameObject("Medicaments").transform;
+            root.SetParent(parent, false);
+            root.position = pos;
+            root.rotation = Quaternion.Euler(0, Random.Range(0, 360f), 0);
+            Parts.Part(PrimitiveType.Cube, root, new Vector3(0, 0.1f, 0), new Vector3(0.42f, 0.2f, 0.28f), Vector3.zero, m.medkit);
+            Parts.Part(PrimitiveType.Cube, root, new Vector3(0, 0.205f, 0), new Vector3(0.22f, 0.012f, 0.06f), Vector3.zero, m.redLamp, false);
+            Parts.Part(PrimitiveType.Cube, root, new Vector3(0, 0.205f, 0), new Vector3(0.06f, 0.012f, 0.22f), Vector3.zero, m.redLamp, false);
+            Parts.Part(PrimitiveType.Cube, root, new Vector3(0, 0.22f, 0), new Vector3(0.14f, 0.03f, 0.03f), Vector3.zero, m.black, false); // poignée
+            root.gameObject.AddComponent<MedkitPickup>();
+        }
+    }
+
     /// <summary>Boîte de munitions ramassée automatiquement.</summary>
     public class AmmoPickup : MonoBehaviour
     {

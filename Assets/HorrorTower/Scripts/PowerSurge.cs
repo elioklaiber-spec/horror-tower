@@ -14,7 +14,7 @@ namespace HorrorTower
         const int MaxLights = 18;      // lumières réelles autour du joueur (performances)
         const float Radius = 38f;
 
-        float nextT;
+        float nextT, blinkT;
         bool running;
         AudioClip hum, clunk;
         Material tubeOn;
@@ -22,6 +22,7 @@ namespace HorrorTower
         void Start()
         {
             nextT = Random.Range(45f, 90f);
+            blinkT = Random.Range(12f, 30f);
             hum = HumClip();
             clunk = AmbientClips.Bang(42);
             tubeOn = Mats.Emissive("NeonAllume", new Color(0.9f, 0.95f, 1f), new Color(6f, 6.6f, 7f));
@@ -31,16 +32,24 @@ namespace HorrorTower
         {
             var g = HorrorGame.I;
             if (g == null || g.state != GameState.Playing || running) return;
+            // clignotement bref de tous les plafonniers de l'étage, à intervalles aléatoires
+            blinkT -= Time.deltaTime;
+            if (blinkT <= 0)
+            {
+                blinkT = Random.Range(15f, 45f);
+                int bf = Tower.FloorOf(g.player.transform.position.y);
+                if (bf < Tower.Floors) { StartCoroutine(Surge(bf, true)); return; }
+            }
             nextT -= Time.deltaTime;
             if (nextT <= 0)
             {
                 nextT = Random.Range(70f, 160f);
                 int f = Tower.FloorOf(g.player.transform.position.y);
-                if (f < Tower.Floors) StartCoroutine(Surge(f));
+                if (f < Tower.Floors) StartCoroutine(Surge(f, false));
             }
         }
 
-        IEnumerator Surge(int floor)
+        IEnumerator Surge(int floor, bool quick)
         {
             running = true;
             var g = HorrorGame.I;
@@ -86,6 +95,23 @@ namespace HorrorTower
                 for (int i = 0; i < lights.Count; i++) lights[i].intensity = Random.value < 0.6f ? 3.2f * Random.Range(0.4f, 1f) : 0f;
                 foreach (var r in tubes) r.enabled = Random.value < 0.6f;
                 hs.volume = Random.Range(0.1f, 0.45f);
+            }
+
+            if (quick)
+            {
+                // tous les plafonniers clignotent ensemble quelques fois puis se rééteignent
+                int blinks = Random.Range(3, 8);
+                g.player.PlayOneShot(g.sBuzz, 0.7f, Random.Range(0.8f, 1.1f));
+                for (int b = 0; b < blinks; b++)
+                {
+                    Set(Random.Range(0.6f, 1f));
+                    yield return new WaitForSeconds(Random.Range(0.04f, 0.14f));
+                    Set(0f);
+                    yield return new WaitForSeconds(Random.Range(0.05f, 0.35f));
+                }
+                Destroy(root.gameObject);
+                running = false;
+                yield break;
             }
 
             // 1. claquement du disjoncteur, tout s'allume d'un coup

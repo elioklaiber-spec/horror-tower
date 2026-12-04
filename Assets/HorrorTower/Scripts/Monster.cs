@@ -92,7 +92,7 @@ namespace HorrorTower
                 case MonsterKind.Rampant: mo.hp = 2; mo.wanderSpeed = 1.8f; mo.chaseSpeed = 5.6f; mo.darkRange = 12f; tint = new Color(0.75f, 0.7f, 0.6f); scale = 0.95f; break;
                 case MonsterKind.Geant: mo.hp = 7; mo.wanderSpeed = 1.1f; mo.chaseSpeed = 3.7f; mo.darkRange = 20f; mo.killDist = 1.9f; tint = new Color(0.45f, 0.4f, 0.4f); scale = 1.4f; break;
                 case MonsterKind.Aveugle: mo.hp = 3; mo.wanderSpeed = 1.2f; mo.chaseSpeed = 6.2f; mo.darkRange = 0f; tint = new Color(0.85f, 0.7f, 0.68f); break;
-                case MonsterKind.Araignee: mo.hp = 30; mo.wanderSpeed = 0.6f; mo.chaseSpeed = 4.4f; mo.darkRange = 45f; mo.killDist = 3.4f; tint = new Color(0.32f, 0.27f, 0.27f); break;
+                case MonsterKind.Araignee: mo.hp = 20; mo.wanderSpeed = 0.6f; mo.chaseSpeed = 4.4f; mo.darkRange = 45f; mo.killDist = 3.4f; tint = new Color(0.32f, 0.27f, 0.27f); break;
                 case MonsterKind.Spectre: mo.hp = 2; mo.wanderSpeed = 1.6f; mo.chaseSpeed = 4.3f; mo.darkRange = 22f; tint = new Color(1.3f, 1.35f, 1.4f); ghost = true; scale = 1.05f; break;
             }
             if (variant)
@@ -119,6 +119,9 @@ namespace HorrorTower
                 col.direction = 2; col.height = 7f; col.radius = 1.8f; col.center = new Vector3(0, 2.2f, -0.6f);
                 mo.eyeLight.range = 9f; mo.eyeLight.intensity = 6f;
             }
+            mo.hp *= 25; // PV en points : une balle fait 25 dans le corps, 50 dans la tête
+            // monstres agressifs : voient plus loin, courent plus vite, lâchent moins vite
+            mo.darkRange *= 1.4f; mo.chaseSpeed *= 1.15f; mo.wanderSpeed *= 1.3f;
             mo.maxHp = mo.hp;
             mo.src = go.AddComponent<AudioSource>();
             mo.src.spatialBlend = 1f; mo.src.rolloffMode = AudioRolloffMode.Linear;
@@ -129,6 +132,18 @@ namespace HorrorTower
 
         // ---------- boss : araignée géante ----------
         public int maxHp = 3;
+        public float lastHitT = -99f;
+        float attackCd;
+        const float AttackCooldown = 1.1f;
+        float AttackDamage => kind switch
+        {
+            MonsterKind.Rampant => 14f,
+            MonsterKind.Geant => 45f,
+            MonsterKind.Aveugle => 28f,
+            MonsterKind.Spectre => 20f,
+            MonsterKind.Araignee => 38f,
+            _ => 24f
+        };
         public void Freeze() { phantom = true; phantomSpeed = 0f; }
         public int Hp => hp;
         readonly List<Transform> legs = new();
@@ -269,6 +284,7 @@ namespace HorrorTower
             if (st == St.Dead || g == null || g.player == null) return;
             float dt = Time.deltaTime;
             flinch = Mathf.MoveTowards(flinch, 0, dt * 3f);
+            attackCd -= dt;
             if (puppet) { PuppetUpdate(dt); return; }
             curSpeed = 0f;
 
@@ -284,12 +300,16 @@ namespace HorrorTower
                 bool sf = Tower.FloorOf(t.Pos.y) == floor && Mathf.Abs(t.Pos.y - floor * Tower.FloorH) < 2.6f;
                 if (!sf) continue;
                 float d = Vector2.Distance(new Vector2(t.Pos.x, t.Pos.z), new Vector2(transform.position.x, transform.position.z));
-                if (d < killDist)
+                if (d < killDist && attackCd <= 0f)
                 {
-                    if (t.Local) g.Kill(this); else g.KillRemote(t.Id, id);
-                    if (!t.Local) { st = St.Wander; path.Clear(); }
-                    if (t.Local) return;
-                    continue;
+                    // coup de griffes : blesse au lieu de tuer d'un coup
+                    attackCd = AttackCooldown;
+                    flinch = 0f;
+                    src.pitch = kind == MonsterKind.Araignee ? 0.5f : Random.Range(1.1f, 1.4f);
+                    src.PlayOneShot(g.sGroan, 1f);
+                    if (st == St.Wander) { st = St.Chase; lostT = 0; }
+                    if (t.Local) { if (g.player.Damage(AttackDamage, transform.position)) { g.Kill(this); return; } }
+                    else g.DamageRemote(t.Id, id, AttackDamage);
                 }
                 bool s = refresh ? CanSee(t, d) : (sees && t == curTarget);
                 if ((s && (!seenAny || d < dist)) || (!seenAny && !s && d < dist))
@@ -323,7 +343,8 @@ namespace HorrorTower
                         if (idleT <= 0)
                         {
                             var me = Tower.CellOf(transform.position);
-                            var target = new Vector2Int(Random.Range(0, Tower.N), Random.Range(0, Tower.N));
+                            // souvent, il part rôder vers le joueur le plus proche, même sans l'avoir vu
+                            var target = (tgt != null && Random.value < 0.45f) ? Tower.CellOf(tgt.Pos) : new Vector2Int(Random.Range(0, Tower.N), Random.Range(0, Tower.N));
                             SetPath(me, target);
                             idleT = Random.Range(0.5f, 3f);
                         }
@@ -339,7 +360,7 @@ namespace HorrorTower
 
                 case St.Chase:
                     if (sees) { lostT = 0; lastKnown = p; } else lostT += dt * (sameFloor ? 1f : 3f);
-                    if (lostT > 9f) { st = St.Wander; path.Clear(); break; }
+                    if (lostT > 16f) { st = St.Wander; path.Clear(); break; }
                     float spd = chaseSpeed;
                     var myCell = Tower.CellOf(transform.position);
                     var tCell = Tower.CellOf(lastKnown);
@@ -435,7 +456,7 @@ namespace HorrorTower
 
         public void Buff(float speedMul, int extraHp)
         {
-            chaseSpeed *= speedMul; wanderSpeed *= Mathf.Sqrt(speedMul); hp += extraHp;
+            chaseSpeed *= speedMul; wanderSpeed *= Mathf.Sqrt(speedMul); hp += extraHp * 25;
         }
 
         // Le spectre clignote (devient par moments invisible) et se téléporte quand on ne le regarde pas.
@@ -496,7 +517,7 @@ namespace HorrorTower
         public void HearNoise(Vector3 pos, float radius)
         {
             if (st == St.Dead) return;
-            if (Tower.FloorOf(pos.y) != floor || Vector3.Distance(pos, transform.position) > radius) return;
+            if (Tower.FloorOf(pos.y) != floor || Vector3.Distance(pos, transform.position) > radius * 1.5f) return;
             lastKnown = pos;
             if (st == St.Wander) Alert(pos);
             else if (st == St.Chase) lostT = 0;
@@ -506,7 +527,8 @@ namespace HorrorTower
         {
             if (st == St.Dead) return;
             flinch = 1f;
-            if (puppet) { NetSession.I?.SendHit(id, dmg); return; } // l'hôte décide des dégâts
+            lastHitT = Time.time;
+            if (puppet) { hp = Mathf.Max(1, hp - dmg); NetSession.I?.SendHit(id, dmg); return; } // estimation locale, l'hôte décide // l'hôte décide des dégâts
             hp -= dmg;
             if (hp <= 0) { StartCoroutine(Die()); return; }
             var p = HorrorGame.I.player.transform.position;

@@ -22,6 +22,25 @@ namespace HorrorTower
         public int mag = 8, spare = 24;
         public const int MagSize = 8;
         public float stamina = 1f;
+        public const float MaxHp = 100f;
+        public float hp = MaxHp;
+        public float hurtT;   // effet rouge après une blessure
+
+        /// <summary>Un monstre (ou autre) blesse le joueur. Renvoie vrai si c'est mortel.</summary>
+        public bool Damage(float amount, Vector3 from)
+        {
+            if (hp <= 0f) return false;
+            hp = Mathf.Max(0f, hp - amount);
+            hurtT = 1f;
+            Shake(Mathf.Clamp(amount / 40f, 0.3f, 1f));
+            PlayOneShot(HorrorGame.I.sStep, 1f, 0.5f);
+            // le coup repousse un peu
+            var push = transform.position - from; push.y = 0;
+            if (push.sqrMagnitude > 0.01f && cc.enabled) cc.Move(push.normalized * 0.8f);
+            return hp <= 0f;
+        }
+
+        public void Heal(float amount) { hp = Mathf.Min(MaxHp, hp + amount); }
         public bool frozen, reloading;
         public float focus = FocusMax;   // jauge de ralenti
         public bool focusLocked;         // vidée : bloquée jusqu'à recharge complète
@@ -168,6 +187,7 @@ namespace HorrorTower
 
             // Tremblement / recul
             shake = Mathf.MoveTowards(shake, 0, Time.unscaledDeltaTime * 1.5f);
+            hurtT = Mathf.MoveTowards(hurtT, 0, Time.unscaledDeltaTime * 1.2f);
             recoil = Mathf.Lerp(recoil, 0, dt * 10f);
             kick = Mathf.Lerp(kick, 0, dt * 14f);
 
@@ -339,7 +359,13 @@ namespace HorrorTower
             if (Physics.Raycast(ray, out var hit, 90f, Physics.AllLayers, QueryTriggerInteraction.Ignore))
             {
                 var mo = hit.collider.GetComponentInParent<Monster>();
-                if (mo != null) mo.Hit(hit.collider.name == "TeteHitbox" ? 3 : 1);
+                if (mo != null)
+                {
+                    bool headshot = hit.collider.name == "TeteHitbox";
+                    int dmg = headshot ? 50 : 25; // le double dans la tête
+                    if (mo.Alive) g.ShowDamage(hit.point, dmg, headshot);
+                    mo.Hit(dmg);
+                }
                 else BulletHole(hit);
             }
             g.Noise(transform.position, 45f);

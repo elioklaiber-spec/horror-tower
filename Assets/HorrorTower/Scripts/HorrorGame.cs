@@ -68,7 +68,7 @@ namespace HorrorTower
             sRotor = ProcAudio.Rotor();
             sHeart = ProcAudio.Heartbeat();
             NewGame(true);
-            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-htplay") >= 0) { StartPlaying(); if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-htroof") >= 0) player.Warp(new Vector3(50f, Tower.Floors * Tower.FloorH + 0.1f, 36f), 0f); boss.Freeze(); } // test direct (boss figé)
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-htplay") >= 0) { StartPlaying(); if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-htroof") >= 0) player.Warp(new Vector3(50f, Tower.Floors * Tower.FloorH + 0.1f, 36f), 0f); boss.Freeze(); if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-htcorner") >= 0) player.Warp(player.transform.position, 45f); } // test direct (boss figé)
             var args = System.Environment.GetCommandLineArgs();
             int oi = System.Array.IndexOf(args, "-htonline");
             if (oi >= 0 && oi + 1 < args.Length) { pseudo = args[oi + 1]; onlinePage = "lobby"; GetComponent<NetSession>().Search(pseudo, skinChoice); }
@@ -114,12 +114,13 @@ namespace HorrorTower
         public Monster MonsterById(int id) => id >= 0 && id < allMonsters.Count ? allMonsters[id] : null;
         public List<RemotePlayer> RemoteStates() => new List<RemotePlayer>(remotes.Values);
 
-        public void ApplyRemote(ulong id, Vector3 pos, float yaw, float pitch, byte item, bool lit, bool alive)
+        public void ApplyRemote(ulong id, Vector3 pos, float yaw, float pitch, byte item, bool lit, bool alive, byte hp)
         {
             if (remotes.TryGetValue(id, out var rp) && rp != null)
             {
                 if (!loggedRemote) { loggedRemote = true; Debug.Log($"HT REMOTE {rp.playerName} pos={pos}"); }
                 rp.SetNet(pos, yaw, pitch, item, lit, alive);
+                rp.hp = hp;
             }
         }
 
@@ -133,14 +134,11 @@ namespace HorrorTower
             remotes.Remove(id);
         }
 
-        public void KillRemote(ulong victim, int monsterId)
+        public void DamageRemote(ulong victim, int monsterId, float dmg)
         {
+            // l'hôte prévient le coéquipier touché ; c'est lui qui gère ses PV et sa mort
             if (remotes.TryGetValue(victim, out var rp) && rp != null && rp.alive)
-            {
-                rp.SetNet(rp.transform.position, rp.transform.eulerAngles.y, 0, 0, false, false);
-                Show(rp.playerName + " s'est fait attraper…", 3f);
-                NetSession.I?.SendKill(victim, monsterId);
-            }
+                NetSession.I?.SendDamage(victim, monsterId, dmg);
         }
 
         public void StartOnline(int s, List<ulong> ids, List<string> nms, List<int> sks, ulong localId, bool isHost)
@@ -230,7 +228,7 @@ namespace HorrorTower
 
             for (int f = 0; f < Tower.Floors; f++)
             {
-                int count = 2 + f / 3;
+                int count = 3 + f / 2; // plus de monstres par étage
                 if (floorKinds[f] == MonsterKind.Geant) count = Mathf.Max(2, count - 1);
                 // plus on est nombreux, plus c'est dur : davantage de monstres, plus rapides, plus résistants
                 count = Mathf.RoundToInt(count * (1f + 0.35f * (players - 1)));
@@ -251,6 +249,14 @@ namespace HorrorTower
                     if (tower.IsStairCell(f, c)) continue;
                     var pos = Tower.CellCenter(f, c) + new Vector3(Random.value < 0.5f ? -3.5f : 3.5f, 0, Random.value < 0.5f ? -1.5f : 1.5f);
                     AmmoPickup.Create(LevelRoot, pos, mats);
+                }
+                // médicaments cachés dans quelques pièces de l'étage
+                for (int i = 0; i < 2 + (f % 3 == 0 ? 1 : 0); i++)
+                {
+                    var c = new Vector2Int(Random.Range(0, Tower.N), Random.Range(0, Tower.N));
+                    if (tower.IsStairCell(f, c)) continue;
+                    var pos = Tower.CellCenter(f, c) + new Vector3(Random.value < 0.5f ? -1.1f : 1.1f, 0, Random.value < 0.5f ? -1.1f : 1.1f);
+                    MedkitPickup.Create(LevelRoot, pos, mats);
                 }
             }
             Helicopter.Create(tower, mats, LevelRoot);
@@ -763,14 +769,24 @@ namespace HorrorTower
 
             // mini-carte en bas à droite
             if (minimaps[fl] == null) minimaps[fl] = Minimap.Build(tower, fl, heliCell);
-            // ronde et centrée sur le joueur : on ne voit que les environs, pas tout l'étage
-            float ms = Minimap.RoundPx;
-            var mr = new Rect(w - ms - 20, h - ms - 20, ms, ms);
+            // carrée, limitée aux 3 × 3 pièces autour de celle où l'on se trouve (9 pièces au maximum)
+            float ms = 140f;
+            var mr = new Rect(w - ms - 16, h - ms - 16, ms, ms);
             var ppos = player.transform.position;
-            if (Event.current.type == EventType.Repaint || roundMap == null) roundMap = Minimap.Round(minimaps[fl], ppos);
+            var pc = Tower.CellOf(ppos);
+            int cx0 = Mathf.Clamp(pc.x - 1, 0, Tower.N - 3), cz0 = Mathf.Clamp(pc.y - 1, 0, Tower.N - 3);
+            float wx0 = cx0 * Tower.Cell, wz0 = cz0 * Tower.Cell, span = 3 * Tower.Cell;
+            GUI.color = new Color(0, 0, 0, 0.7f);
+            GUI.DrawTexture(new Rect(mr.x - 3, mr.y - 3, ms + 6, ms + 6), Texture2D.whiteTexture);
             GUI.color = Color.white;
-            GUI.DrawTexture(mr, roundMap);
-            // coéquipiers proches : un point de couleur chacun
+            GUI.DrawTextureWithTexCoords(mr, minimaps[fl], new Rect(cx0 / (float)Tower.N, cz0 / (float)Tower.N, 3f / Tower.N, 3f / Tower.N));
+            Vector2? ToMap(Vector3 p)
+            {
+                float u = (p.x - wx0) / span, v = (p.z - wz0) / span;
+                if (u < 0 || v < 0 || u > 1 || v > 1) return null;
+                return new Vector2(mr.x + u * ms, mr.y + (1f - v) * ms);
+            }
+            // coéquipiers dans ces 9 pièces : un point de couleur chacun
             int ci = 0;
             foreach (var rp in remotes.Values)
             {
@@ -778,19 +794,75 @@ namespace HorrorTower
                 var col = TeamColors[++ci % TeamColors.Length];
                 if (Tower.FloorOf(rp.transform.position.y) != fl) continue;
                 if (!rp.alive) col = Color.gray;
-                var pt = Minimap.RoundPoint(mr, ppos, rp.transform.position);
+                var pt = ToMap(rp.transform.position);
                 if (pt == null) continue;
                 GUI.color = col;
                 GUI.DrawTexture(new Rect(pt.Value.x - 4, pt.Value.y - 4, 8, 8), Texture2D.whiteTexture);
             }
-            // moi, au centre, avec la direction du regard
+            // moi, avec la direction du regard
+            var me = ToMap(ppos) ?? mr.center;
             float yawR = player.transform.eulerAngles.y * Mathf.Deg2Rad;
             var dir = new Vector2(Mathf.Sin(yawR), -Mathf.Cos(yawR));
             GUI.color = new Color(1f, 0.85f, 0.4f, 0.9f);
-            for (int i = 4; i < 13; i++) GUI.DrawTexture(new Rect(mr.center.x + dir.x * i - 1, mr.center.y + dir.y * i - 1, 2, 2), Texture2D.whiteTexture);
+            for (int i = 4; i < 13; i++) GUI.DrawTexture(new Rect(me.x + dir.x * i - 1, me.y + dir.y * i - 1, 2, 2), Texture2D.whiteTexture);
             GUI.color = new Color(1f, 0.3f, 0.2f);
-            GUI.DrawTexture(new Rect(mr.center.x - 4, mr.center.y - 4, 8, 8), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(me.x - 4, me.y - 4, 8, 8), Texture2D.whiteTexture);
             DrawNameTags(w, h);
+            DrawDamageNumbers(h);
+
+            // barre de vie au-dessus des monstres qu'on vient de toucher
+            foreach (var mo in monsters)
+            {
+                if (mo == null || !mo.Alive || mo == boss || Time.time - mo.lastHitT > 5f) continue;
+                var sp = player.cam.WorldToScreenPoint(mo.HeadPos + Vector3.up * 0.55f);
+                if (sp.z <= 0 || sp.z > 40f) continue;
+                float a = Mathf.Clamp01(5f - (Time.time - mo.lastHitT));
+                float bw = 70f, bx = sp.x - bw / 2f, by = h - sp.y;
+                GUI.color = new Color(0, 0, 0, 0.7f * a);
+                GUI.DrawTexture(new Rect(bx - 1, by - 1, bw + 2, 9), Texture2D.whiteTexture);
+                GUI.color = new Color(0.85f, 0.1f, 0.05f, a);
+                GUI.DrawTexture(new Rect(bx, by, bw * Mathf.Clamp01(mo.Hp / (float)Mathf.Max(1, mo.maxHp)), 7), Texture2D.whiteTexture);
+            }
+
+            // blessure : bords rouges, plus forts quand on a peu de PV
+            float low = 1f - player.hp / PlayerController.MaxHp;
+            float red = Mathf.Max(player.hurtT * 0.45f, low > 0.6f ? (low - 0.6f) * (0.5f + 0.25f * Mathf.Sin(Time.unscaledTime * 6f)) : 0f);
+            if (red > 0.01f)
+            {
+                for (int i = 0; i < 6; i++)
+                {
+                    float m = i * 0.035f;
+                    GUI.color = new Color(0.6f, 0f, 0f, red * 0.22f);
+                    GUI.DrawTexture(new Rect(0, 0, w * m, h), Texture2D.whiteTexture);
+                    GUI.DrawTexture(new Rect(w - w * m, 0, w * m, h), Texture2D.whiteTexture);
+                    GUI.DrawTexture(new Rect(0, 0, w, h * m), Texture2D.whiteTexture);
+                    GUI.DrawTexture(new Rect(0, h - h * m, w, h * m), Texture2D.whiteTexture);
+                }
+            }
+
+            // mes PV
+            float hw = 220f;
+            GUI.color = new Color(0.85f, 0.85f, 0.8f, 0.85f);
+            GUI.Label(new Rect(20, h - 186, 300, 26), $"PV  {Mathf.CeilToInt(player.hp)} / {PlayerController.MaxHp:0}", small);
+            GUI.color = new Color(0, 0, 0, 0.55f);
+            GUI.DrawTexture(new Rect(20, h - 158, hw, 12), Texture2D.whiteTexture);
+            GUI.color = Color.Lerp(new Color(0.8f, 0.08f, 0.05f), new Color(0.3f, 0.8f, 0.3f), player.hp / PlayerController.MaxHp);
+            GUI.DrawTexture(new Rect(20, h - 158, hw * player.hp / PlayerController.MaxHp, 12), Texture2D.whiteTexture);
+
+            // PV des coéquipiers (en haut à droite)
+            float ty = 16f; int tci = 0;
+            foreach (var rp in remotes.Values)
+            {
+                if (rp == null) continue;
+                var col = TeamColors[++tci % TeamColors.Length];
+                GUI.color = rp.alive ? col : Color.gray;
+                GUI.Label(new Rect(w - 230, ty, 210, 24), rp.alive ? $"{rp.playerName}   {rp.hp} PV" : rp.playerName + "   mort", small);
+                GUI.color = new Color(0, 0, 0, 0.55f);
+                GUI.DrawTexture(new Rect(w - 230, ty + 24, 160, 6), Texture2D.whiteTexture);
+                GUI.color = rp.alive ? Color.Lerp(new Color(0.8f, 0.08f, 0.05f), new Color(0.3f, 0.8f, 0.3f), rp.hp / 100f) : Color.gray;
+                GUI.DrawTexture(new Rect(w - 230, ty + 24, 160 * (rp.alive ? rp.hp / 100f : 0f), 6), Texture2D.whiteTexture);
+                ty += 38;
+            }
             // barre de vie du boss quand on est sur le toit
             if (fl == Tower.Floors && boss != null && boss.Alive)
             {
@@ -845,6 +917,34 @@ namespace HorrorTower
         }
 
         Texture2D roundMap;
+
+        // chiffres de dégâts qui s'envolent au-dessus du monstre touché
+        struct DmgNum { public Vector3 pos; public int amount; public bool head; public float t; public float dx; }
+        readonly List<DmgNum> dmgNums = new();
+        public void ShowDamage(Vector3 at, int amount, bool head) => dmgNums.Add(new DmgNum { pos = at, amount = amount, head = head, t = 0f, dx = Random.Range(-0.3f, 0.3f) });
+
+        void DrawDamageNumbers(float h)
+        {
+            if (player == null || dmgNums.Count == 0) return;
+            var cam = player.cam;
+            var st = new GUIStyle(big) { fontSize = 30 };
+            for (int i = dmgNums.Count - 1; i >= 0; i--)
+            {
+                var d = dmgNums[i];
+                if (Event.current.type == EventType.Repaint) { d.t += Time.unscaledDeltaTime; dmgNums[i] = d; }
+                if (d.t > 1.1f) { dmgNums.RemoveAt(i); continue; }
+                var wp = d.pos + new Vector3(d.dx, 0.4f + d.t * 1.2f, 0);
+                var sp = cam.WorldToScreenPoint(wp);
+                if (sp.z <= 0) continue;
+                float a = Mathf.Clamp01(1.4f - d.t * 1.3f);
+                st.fontSize = d.head ? 38 : 28;
+                var r = new Rect(sp.x - 80, h - sp.y - 25, 160, 50);
+                GUI.color = new Color(0, 0, 0, 0.8f * a);
+                GUI.Label(new Rect(r.x + 2, r.y + 2, r.width, r.height), d.head ? d.amount + " !" : d.amount.ToString(), st);
+                GUI.color = d.head ? new Color(1f, 0.85f, 0.15f, a) : new Color(1f, 1f, 1f, a);
+                GUI.Label(r, d.head ? d.amount + " !" : d.amount.ToString(), st);
+            }
+        }
         Monster boss;
 
         static readonly Color[] TeamColors = { new Color(1f, 0.3f, 0.2f), new Color(0.3f, 0.7f, 1f), new Color(0.4f, 1f, 0.4f), new Color(1f, 0.85f, 0.2f) };
@@ -869,6 +969,13 @@ namespace HorrorTower
                 GUI.Label(new Rect(r.x + 1, r.y + 1, r.width, r.height), rp.playerName, tag);
                 GUI.color = new Color(col.r, col.g, col.b, a);
                 GUI.Label(r, rp.alive ? rp.playerName : rp.playerName + " ✝", tag);
+                if (rp.alive)
+                {
+                    GUI.color = new Color(0, 0, 0, 0.6f * a);
+                    GUI.DrawTexture(new Rect(sp.x - 30, r.yMax, 60, 5), Texture2D.whiteTexture);
+                    GUI.color = new Color(0.8f, 0.1f, 0.05f, a);
+                    GUI.DrawTexture(new Rect(sp.x - 30, r.yMax, 60 * rp.hp / 100f, 5), Texture2D.whiteTexture);
+                }
             }
         }
 
