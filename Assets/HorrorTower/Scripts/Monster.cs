@@ -374,7 +374,8 @@ namespace HorrorTower
                     else
                     {
                         repathT -= dt;
-                        if (repathT <= 0 || path.Count == 0) { repathT = 0.6f; SetPath(myCell, tCell); }
+                        // on ne recalcule que si la cible a changé de pièce (sinon le monstre faisait demi-tour avant les portes)
+                        if (path.Count == 0 || (tCell != pathGoal && repathT <= 0)) { repathT = 0.6f; SetPath(myCell, tCell); }
                         if (path.Count > 0) FollowPath(spd, dt);
                         else MoveTowards(lastKnown, spd, dt);
                     }
@@ -558,11 +559,25 @@ namespace HorrorTower
         }
 
         // ---------- déplacement ----------
+        Vector2Int pathGoal = new Vector2Int(-1, -1);
+
         void SetPath(Vector2Int from, Vector2Int to)
         {
+            pathGoal = to;
             path.Clear();
-            path.Add(from); // repasser par le centre de la pièce évite de couper à travers un mur
-            path.AddRange(T.Path(floor, from, to));
+            var route = T.Path(floor, from, to);
+            // repasser par le centre de la pièce évite de couper à travers un mur…
+            // …sauf si le monstre est déjà dans l'axe de la porte vers la pièce suivante
+            bool onAxis = false;
+            if (route.Count > 0)
+            {
+                Vector3 a = Tower.CellCenter(floor, from), b = Tower.CellCenter(floor, route[0]), p = transform.position;
+                a.y = b.y = p.y = 0;
+                var ab = b - a; float k = Mathf.Clamp01(Vector3.Dot(p - a, ab) / ab.sqrMagnitude);
+                onAxis = Vector3.Distance(p, a + ab * k) < 0.5f;
+            }
+            if (!onAxis) path.Add(from);
+            path.AddRange(route);
         }
 
         void FollowPath(float spd, float dt)
