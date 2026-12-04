@@ -108,7 +108,7 @@ namespace HorrorTower
 
             // halo doux autour du joueur : on distingue ce qui est proche, même hors du faisceau
             var aura = Parts.Pivot(camT, new Vector3(0, 0.2f, 0), "Halo").gameObject.AddComponent<Light>();
-            aura.type = LightType.Point; aura.range = 13f; aura.intensity = 6f;
+            aura.type = LightType.Point; aura.range = 18f; aura.intensity = 12f;
             aura.color = new Color(0.85f, 0.88f, 0.95f); aura.shadows = LightShadows.None;
 
             hand = Parts.Pivot(camT, handBase, "Main");
