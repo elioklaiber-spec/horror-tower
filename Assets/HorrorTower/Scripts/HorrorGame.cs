@@ -958,13 +958,17 @@ namespace HorrorTower
                 var col = TeamColors[++ci % TeamColors.Length];
                 var sp = cam.WorldToScreenPoint(rp.LabelPos);
                 float d = Vector3.Distance(cam.transform.position, rp.LabelPos);
-                if (sp.z <= 0 || d > 45f) continue;
-                float a = Mathf.Clamp01((45f - d) / 10f);
-                var r = new Rect(sp.x - 100, h - sp.y - 14, 200, 28);
+                // visible à travers les murs, à toute distance (et même à un autre étage), avec la distance
+                if (sp.z <= 0) continue;
+                float a = Mathf.Lerp(1f, 0.65f, Mathf.Clamp01(d / 80f));
+                int df = Tower.FloorOf(rp.transform.position.y) - Tower.FloorOf(player.transform.position.y);
+                string label = (rp.alive ? rp.playerName : rp.playerName + " ✝") + $"  {Mathf.RoundToInt(d)} m" +
+                               (df > 0 ? $"  ▲{df}" : df < 0 ? $"  ▼{-df}" : "");
+                var r = new Rect(sp.x - 120, h - sp.y - 14, 240, 28);
                 GUI.color = new Color(0, 0, 0, 0.8f * a);
-                GUI.Label(new Rect(r.x + 1, r.y + 1, r.width, r.height), rp.playerName, tag);
+                GUI.Label(new Rect(r.x + 1, r.y + 1, r.width, r.height), label, tag);
                 GUI.color = new Color(col.r, col.g, col.b, a);
-                GUI.Label(r, rp.alive ? rp.playerName : rp.playerName + " ✝", tag);
+                GUI.Label(r, label, tag);
                 if (rp.alive)
                 {
                     GUI.color = new Color(0, 0, 0, 0.6f * a);
