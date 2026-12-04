@@ -841,13 +841,16 @@ namespace HorrorTower
             }
 
             // mes PV
-            float hw = 220f;
-            GUI.color = new Color(0.85f, 0.85f, 0.8f, 0.85f);
-            GUI.Label(new Rect(20, h - 186, 300, 26), $"PV  {Mathf.CeilToInt(player.hp)} / {PlayerController.MaxHp:0}", small);
+            // petites barres sans texte, juste au-dessus de la mini-carte : PV (vert) puis concentration (bleu)
+            float hw = 100f, hx = w - 116f, hy = h - 116f - 16f;
             GUI.color = new Color(0, 0, 0, 0.55f);
-            GUI.DrawTexture(new Rect(20, h - 158, hw, 12), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(hx, hy, hw, 5), Texture2D.whiteTexture);
             GUI.color = Color.Lerp(new Color(0.8f, 0.08f, 0.05f), new Color(0.3f, 0.8f, 0.3f), player.hp / PlayerController.MaxHp);
-            GUI.DrawTexture(new Rect(20, h - 158, hw * player.hp / PlayerController.MaxHp, 12), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(hx, hy, hw * player.hp / PlayerController.MaxHp, 5), Texture2D.whiteTexture);
+            GUI.color = new Color(0, 0, 0, 0.5f);
+            GUI.DrawTexture(new Rect(hx, hy + 8, hw, 5), Texture2D.whiteTexture);
+            GUI.color = player.focusLocked ? new Color(0.5f, 0.15f, 0.15f, 0.8f) : new Color(0.4f, 0.7f, 1f, 0.85f);
+            GUI.DrawTexture(new Rect(hx, hy + 8, hw * player.focus / PlayerController.FocusMax, 5), Texture2D.whiteTexture);
 
             // PV des coéquipiers (en haut à droite)
             float ty = 16f; int tci = 0;
@@ -881,13 +884,6 @@ namespace HorrorTower
             GUI.color = new Color(0.6f, 0.6f, 0.6f, 0.6f);
             GUI.Label(new Rect(20, h - 44, 800, 30), "Molette : changer d'objet   Clic droit : ralenti (pistolet)   R : recharger   Maj : courir   Échap : pause", small);
 
-            float fw = 160f;
-            GUI.color = new Color(0, 0, 0, 0.5f);
-            GUI.DrawTexture(new Rect(20, h - 104, fw, 8), Texture2D.whiteTexture);
-            GUI.color = player.focusLocked ? new Color(0.5f, 0.15f, 0.15f, 0.8f) : new Color(0.4f, 0.7f, 1f, 0.85f);
-            GUI.DrawTexture(new Rect(20, h - 104, fw * player.focus / PlayerController.FocusMax, 8), Texture2D.whiteTexture);
-            GUI.color = new Color(0.7f, 0.7f, 0.7f, 0.7f);
-            GUI.Label(new Rect(20, h - 132, fw + 120, 26), player.focusLocked ? "Concentration (recharge)" : "Concentration", small);
 
             if (player.stamina < 0.99f)
             {
