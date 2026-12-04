@@ -8,7 +8,7 @@ namespace HorrorTower
     /// Créature décharnée de 2,3 m aux yeux rouges lumineux. Erre au hasard de pièce en pièce ;
     /// quand elle repère le joueur, elle hurle puis le poursuit.
     /// </summary>
-    public enum MonsterKind { Rodeur, Rampant, Geant, Aveugle, Spectre }
+    public enum MonsterKind { Rodeur, Rampant, Geant, Aveugle, Spectre, Araignee }
 
     public class Monster : MonoBehaviour
     {
@@ -31,6 +31,7 @@ namespace HorrorTower
             MonsterKind.Geant => "Géants",
             MonsterKind.Aveugle => "Aveugles",
             MonsterKind.Spectre => "Spectres",
+            MonsterKind.Araignee => "Araignée géante",
             _ => "Rôdeurs"
         };
 
@@ -91,6 +92,7 @@ namespace HorrorTower
                 case MonsterKind.Rampant: mo.hp = 2; mo.wanderSpeed = 1.8f; mo.chaseSpeed = 5.6f; mo.darkRange = 12f; tint = new Color(0.75f, 0.7f, 0.6f); scale = 0.95f; break;
                 case MonsterKind.Geant: mo.hp = 7; mo.wanderSpeed = 1.1f; mo.chaseSpeed = 3.7f; mo.darkRange = 20f; mo.killDist = 1.9f; tint = new Color(0.45f, 0.4f, 0.4f); scale = 1.4f; break;
                 case MonsterKind.Aveugle: mo.hp = 3; mo.wanderSpeed = 1.2f; mo.chaseSpeed = 6.2f; mo.darkRange = 0f; tint = new Color(0.85f, 0.7f, 0.68f); break;
+                case MonsterKind.Araignee: mo.hp = 30; mo.wanderSpeed = 0.6f; mo.chaseSpeed = 4.4f; mo.darkRange = 45f; mo.killDist = 3.4f; tint = new Color(0.32f, 0.27f, 0.27f); break;
                 case MonsterKind.Spectre: mo.hp = 2; mo.wanderSpeed = 1.6f; mo.chaseSpeed = 4.3f; mo.darkRange = 22f; tint = new Color(1.3f, 1.35f, 1.4f); ghost = true; scale = 1.05f; break;
             }
             if (variant)
@@ -100,7 +102,7 @@ namespace HorrorTower
                 tint *= new Color(0.8f, 0.95f, 0.75f);
             }
             var skin = Skin(m, tint, ghost);
-            mo.BuildBody(m, skin, scale);
+            if (kind == MonsterKind.Araignee) mo.BuildSpider(m, skin); else mo.BuildBody(m, skin, scale);
             if (kind == MonsterKind.Aveugle)
             {
                 foreach (var e in mo.eyes) e.enabled = false;     // orbites vides…
@@ -112,11 +114,76 @@ namespace HorrorTower
             var col = go.AddComponent<CapsuleCollider>();
             col.height = 2.2f * scale; col.radius = 0.4f * Mathf.Sqrt(scale); col.center = new Vector3(0, 1.1f * scale, 0);
             if (kind == MonsterKind.Rampant) { col.height = 1.3f; col.center = new Vector3(0, 0.65f, 0.3f); }
+            if (kind == MonsterKind.Araignee)
+            {
+                col.direction = 2; col.height = 7f; col.radius = 1.8f; col.center = new Vector3(0, 2.2f, -0.6f);
+                mo.eyeLight.range = 9f; mo.eyeLight.intensity = 6f;
+            }
+            mo.maxHp = mo.hp;
             mo.src = go.AddComponent<AudioSource>();
             mo.src.spatialBlend = 1f; mo.src.rolloffMode = AudioRolloffMode.Linear;
             mo.src.minDistance = 3f; mo.src.maxDistance = 55f; mo.src.dopplerLevel = 0f;
             mo.groanT = Random.Range(3f, 15f);
             return mo;
+        }
+
+        // ---------- boss : araignée géante ----------
+        public int maxHp = 3;
+        public void Freeze() { phantom = true; phantomSpeed = 0f; }
+        public int Hp => hp;
+        readonly List<Transform> legs = new();
+        readonly List<Quaternion> legBase = new();
+
+        void BuildSpider(Mats m, Material skin)
+        {
+            body = Parts.Pivot(transform, Vector3.zero, "Corps");
+            curSkin = skin;
+            var thorax = Parts.Pivot(body, new Vector3(0, 2.1f, 0), "Thorax");
+            Parts.Part(PrimitiveType.Sphere, thorax, new Vector3(0, 0.3f, -2.4f), new Vector3(3.4f, 2.7f, 4f), Vector3.zero, skin);   // abdomen
+            Parts.Part(PrimitiveType.Sphere, thorax, Vector3.zero, new Vector3(2.4f, 1.6f, 2.7f), Vector3.zero, skin);               // céphalothorax
+            for (int i = 0; i < 14; i++) // épines sur l'abdomen
+            {
+                float a = i / 14f * Mathf.PI * 2f;
+                var pos = new Vector3(Mathf.Cos(a) * 1.2f, 1.2f + Mathf.Sin(i * 1.7f) * 0.3f, -2.4f + Mathf.Sin(a) * 1.5f);
+                Parts.Part(PrimitiveType.Cube, thorax, pos, new Vector3(0.08f, 0.6f, 0.08f), new Vector3(Mathf.Sin(a) * 30f, 0, -Mathf.Cos(a) * 30f), m.black);
+            }
+            spine = thorax;
+            neck = Parts.Pivot(thorax, new Vector3(0, 0.35f, 1.25f), "Cou");
+            head = BuildHead(neck, m, out eyeLight, eyes);
+            head.localScale = Vector3.one * 3.2f;
+            foreach (float sx in new[] { -1f, 1f }) // crochets
+                Parts.Part(PrimitiveType.Cube, neck, new Vector3(sx * 0.35f, -0.55f, 0.6f), new Vector3(0.12f, 0.9f, 0.12f), new Vector3(-30, 0, sx * 12), m.teeth);
+            foreach (float side in new[] { -1f, 1f })
+                for (int i = 0; i < 4; i++)
+                {
+                    var hip = Parts.Pivot(thorax, new Vector3(side * 0.9f, 0, 0.9f - i * 0.6f), "Patte");
+                    hip.localRotation = Quaternion.Euler(0, -side * (38f - i * 25f), 0);
+                    Parts.Part(PrimitiveType.Capsule, hip, new Vector3(side * 1.3f, 0.8f, 0), new Vector3(0.28f, 1.5f, 0.28f), new Vector3(0, 0, -side * 58f), skin);
+                    var knee = Parts.Pivot(hip, new Vector3(side * 2.6f, 1.6f, 0), "Genou");
+                    Parts.Part(PrimitiveType.Capsule, knee, new Vector3(side * 0.45f, -1.85f, 0), new Vector3(0.2f, 1.95f, 0.2f), new Vector3(0, 0, side * 14f), skin);
+                    Parts.Part(PrimitiveType.Cube, knee, new Vector3(side * 0.9f, -3.7f, 0), new Vector3(0.1f, 0.4f, 0.1f), Vector3.zero, m.black); // griffe
+                    legs.Add(hip); legBase.Add(hip.localRotation);
+                }
+            // pivots factices pour le code commun aux autres espèces
+            lSh = rSh = lEl = rEl = lHip = rHip = lKnee = rKnee = Parts.Pivot(body, Vector3.zero, "Factice");
+            GetComponentsInChildren(true, allRenderers);
+            curSkin = null;
+        }
+
+        void SpiderAnimate(float dt, float k)
+        {
+            phase += dt * (1f + curSpeed * 0.8f);
+            bool moving = curSpeed > 0.1f;
+            for (int i = 0; i < legs.Count; i++)
+            {
+                float side = i < 4 ? -1f : 1f;
+                float ph = phase * 1.6f + i * Mathf.PI * 0.5f + (side > 0 ? Mathf.PI : 0f);
+                float swing = moving ? Mathf.Sin(ph) * 18f : Mathf.Sin(Time.time * 2f + i) * 2f;
+                float lift = moving ? Mathf.Max(0, Mathf.Cos(ph)) * 14f : 0f;
+                legs[i].localRotation = legBase[i] * Quaternion.Euler(0, swing, side * lift);
+            }
+            spine.localPosition = new Vector3(0, 2.1f + Mathf.Sin(phase * 3.2f) * (moving ? 0.12f : 0.04f), 0);
+            spine.localRotation = Quaternion.Euler(-flinch * 12f, Mathf.Sin(phase) * 3f * k, 0);
         }
 
         void BuildBody(Mats baseMats, Material skin, float scale)
@@ -421,7 +488,7 @@ namespace HorrorTower
             stT = 0.75f;
             lastKnown = p;
             path.Clear();
-            src.pitch = Random.Range(0.9f, 1.15f);
+            src.pitch = kind == MonsterKind.Araignee ? 0.45f : Random.Range(0.9f, 1.15f);
             src.PlayOneShot(HorrorGame.I.sScream, 1f);
             headTarget = Quaternion.Euler(-25, 0, Random.Range(-20, 20));
         }
@@ -510,6 +577,7 @@ namespace HorrorTower
             bool chase = st == St.Chase;
             float k = Mathf.Clamp01(curSpeed / chaseSpeed);
             bool crawl = kind == MonsterKind.Rampant;
+            if (kind == MonsterKind.Araignee) { SpiderAnimate(dt, k); goto Head; }
             bool moving = curSpeed > 0.1f;
             phase += dt * (1.5f + curSpeed * 1.7f);
             float amp = moving ? Mathf.Lerp(22f, 50f, k) : 0f;
@@ -554,7 +622,7 @@ namespace HorrorTower
                 headTarget = Quaternion.Euler(Random.Range(-20f, 15f), Random.Range(-35f, 35f), Random.Range(-45f, 45f));
             }
             head.localRotation = Quaternion.Slerp(head.localRotation, headTarget, dt * 22f);
-            eyeLight.intensity = chase ? 3.5f : 2.5f;
+            eyeLight.intensity = (kind == MonsterKind.Araignee ? 2.5f : 1f) * (chase ? 3.5f : 2.5f);
         }
     }
 }

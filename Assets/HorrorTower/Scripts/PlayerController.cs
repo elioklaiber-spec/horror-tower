@@ -46,6 +46,8 @@ namespace HorrorTower
         float lampTimer, stateT, flickT;
         bool lampLit = true;
 
+        /// <summary>La lampe est en panne (coupure) : noir complet, plus d'interface.</summary>
+        public bool InBlackout => item == 0 && switchT < 0 && (lamp == Lamp.Off || (lamp == Lamp.Flicker && !lampLit));
         public bool LampOn => item == 0 && lampLit && switchT < 0 && blackoutT <= 0f;
         float blackoutT;
         /// <summary>Coupe brièvement toutes les lumières portées (screamer).</summary>
@@ -136,6 +138,8 @@ namespace HorrorTower
             muzzle.color = new Color(1f, 0.72f, 0.35f); muzzle.shadows = LightShadows.Hard; muzzle.enabled = false;
             gunModel.gameObject.SetActive(false);
         }
+
+        public void Warp(Vector3 pos, float newYaw) { cc.enabled = false; transform.position = pos; yaw = newYaw; cc.enabled = true; }
 
         public void Shake(float a) => shake = Mathf.Max(shake, a);
         public void PlayClick() => sfx.PlayOneShot(HorrorGame.I.sClick, 0.8f);
@@ -394,10 +398,33 @@ namespace HorrorTower
                     {
                         lamp = Lamp.On; lampLit = true;
                         lampTimer = Random.Range(25f, 70f);
-                        HorrorGame.I.Screamer();
+                        // pas de screamer à chaque fois : parfois la lampe revient… et il n'y a rien,
+                        // parfois on n'est plus au même endroit de l'étage
+                        float roll = Random.value;
+                        if (roll < 0.35f) HorrorGame.I.Screamer();
+                        else if (roll < 0.55f) TeleportOnFloor();
                     }
                     break;
             }
+        }
+
+        /// <summary>Dans le noir, le joueur se retrouve ailleurs sur le même étage.</summary>
+        void TeleportOnFloor()
+        {
+            var g = HorrorGame.I;
+            int f = Tower.FloorOf(transform.position.y);
+            if (f >= Tower.Floors) return; // pas sur le toit
+            var here = Tower.CellOf(transform.position);
+            Vector2Int c; int guard = 0;
+            do c = new Vector2Int(Random.Range(0, Tower.N), Random.Range(0, Tower.N));
+            while ((g.tower.IsStairCell(f, c) || Tower.Manhattan(c, here) < 3) && ++guard < 100);
+            cc.enabled = false;
+            transform.position = Tower.CellCenter(f, c) + Vector3.up * 0.1f;
+            yaw = Random.Range(0, 4) * 90f;
+            cc.enabled = true;
+            Shake(0.6f);
+            PlayOneShot(g.sBuzz, 0.8f, 0.5f);
+            g.Show("…où suis-je ?", 3f);
         }
 
         void UpdateLights()

@@ -16,7 +16,7 @@ namespace HorrorTower
         {
             Vector2Int c; int guard = 0;
             do c = new Vector2Int(Random.Range(1, Tower.N - 1), Random.Range(1, Tower.N - 1));
-            while (Tower.Manhattan(c, t.stair[Tower.Floors - 1]) < 3 && ++guard < 200);
+            while ((Tower.Manhattan(c, t.stair[Tower.Floors - 1]) < 3 || (Mathf.Abs(c.x - 4.5f) < 2f && Mathf.Abs(c.y - 4.5f) < 2f)) && ++guard < 200); // le centre est l'arène du boss
             var pos = Tower.CellCenter(Tower.Floors, c);
             HorrorGame.I.heliCell = c;
 

@@ -68,7 +68,7 @@ namespace HorrorTower
             sRotor = ProcAudio.Rotor();
             sHeart = ProcAudio.Heartbeat();
             NewGame(true);
-            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-htplay") >= 0) StartPlaying(); // test direct
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-htplay") >= 0) { StartPlaying(); if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-htroof") >= 0) player.Warp(new Vector3(50f, Tower.Floors * Tower.FloorH + 0.1f, 36f), 0f); boss.Freeze(); } // test direct (boss figé)
             var args = System.Environment.GetCommandLineArgs();
             int oi = System.Array.IndexOf(args, "-htonline");
             if (oi >= 0 && oi + 1 < args.Length) { pseudo = args[oi + 1]; onlinePage = "lobby"; GetComponent<NetSession>().Search(pseudo, skinChoice); }
@@ -215,7 +215,7 @@ namespace HorrorTower
 
             // une espèce de monstre différente par étage (chaque espèce revient une fois, en variante plus coriace)
             var kinds = new List<MonsterKind>();
-            var pool = (MonsterKind[])System.Enum.GetValues(typeof(MonsterKind));
+            var pool = new[] { MonsterKind.Rodeur, MonsterKind.Rampant, MonsterKind.Geant, MonsterKind.Aveugle, MonsterKind.Spectre };
             for (int pass = 0; pass < 2; pass++)
             {
                 var shuffled = new List<MonsterKind>(pool);
@@ -254,6 +254,12 @@ namespace HorrorTower
                 }
             }
             Helicopter.Create(tower, mats, LevelRoot);
+            // le toit (étage 11) : vide, gardé par l'araignée géante au centre
+            boss = Monster.Create(tower, Tower.Floors, new Vector2Int(4, 4), LevelRoot, mats, MonsterKind.Araignee);
+            boss.transform.position = new Vector3(50f, Tower.Floors * Tower.FloorH, 50f);
+            if (players > 1) boss.Buff(1f, 12 * (players - 1));
+            boss.maxHp = boss.Hp;
+            boss.id = allMonsters.Count; allMonsters.Add(boss); monsters.Add(boss);
             // à partir d'ici chaque joueur a son propre hasard : lampes, screamers, coupures… à des moments différents
             Random.InitState(System.Environment.TickCount ^ (myIndex * 7919 + 13));
 
@@ -334,14 +340,14 @@ namespace HorrorTower
         {
             AudioListener.volume = Volume;
             // Très faible lumière ambiante bleutée : on devine les formes proches, sans plus.
-            float amb = Mathf.Lerp(0.005f, 0.05f, Brightness);
+            float amb = Mathf.Lerp(0.12f, 0.45f, Brightness); // plus clair : on distingue les pièces même sans lampe
             RenderSettings.ambientLight = new Color(0.6f, 0.65f, 0.8f) * amb;
             RenderSettings.ambientIntensity = 1f;
             var sh = new SphericalHarmonicsL2();
             sh.AddAmbientLight(RenderSettings.ambientLight);
             RenderSettings.ambientProbe = sh;
-            RenderSettings.fogDensity = Mathf.Lerp(0.04f, 0.028f, Brightness);
-            if (colorAdj != null) colorAdj.postExposure.value = Mathf.Lerp(0.3f, 0.9f, Brightness);
+            RenderSettings.fogDensity = Mathf.Lerp(0.03f, 0.014f, Brightness);
+            if (colorAdj != null) colorAdj.postExposure.value = Mathf.Lerp(0.7f, 1.4f, Brightness);
             PlayerPrefs.SetFloat("ht_sens", Sensitivity);
             PlayerPrefs.SetFloat("ht_vol", Volume);
             PlayerPrefs.SetFloat("ht_bright", Brightness);
@@ -739,34 +745,64 @@ namespace HorrorTower
             }
             if (player == null) return;
 
+            // coupure de la lampe : on ne voit plus rien du tout, ni décor, ni carte, ni texte
+            if (state == GameState.Playing && player.InBlackout)
+            {
+                GUI.color = Color.black;
+                GUI.DrawTexture(new Rect(0, 0, w, h), Texture2D.whiteTexture);
+                GUI.color = Color.white;
+                return;
+            }
+
             GUI.color = new Color(0.85f, 0.85f, 0.8f, 0.85f);
             int fl = Tower.FloorOf(player.transform.position.y);
-            string floorName = fl == 0 ? "Rez-de-chaussée" : fl == Tower.Floors ? "Toit" : "Étage " + fl;
+            string floorName = $"Étage {fl + 1}/{Tower.Floors + 1}" + (fl == 0 ? " (rez-de-chaussée)" : fl == Tower.Floors ? " (toit)" : "");
+            if (fl == Tower.Floors) floorName += "  —  Araignée géante";
             if (fl < Tower.Floors && floorKinds != null) floorName += "  —  " + Monster.KindName(floorKinds[fl]) + (floorVariant[fl] ? " (mutés)" : "");
             GUI.Label(new Rect(20, 16, 600, 30), floorName, small);
 
             // mini-carte en bas à droite
             if (minimaps[fl] == null) minimaps[fl] = Minimap.Build(tower, fl, heliCell);
-            float ms = Minimap.Size;
+            // ronde et centrée sur le joueur : on ne voit que les environs, pas tout l'étage
+            float ms = Minimap.RoundPx;
             var mr = new Rect(w - ms - 20, h - ms - 20, ms, ms);
-            Minimap.Draw(minimaps[fl], mr, player.transform.position, player.transform.eulerAngles.y, true);
-            // coéquipiers : un point de couleur chacun (plus pâle s'ils sont à un autre étage)
+            var ppos = player.transform.position;
+            if (Event.current.type == EventType.Repaint || roundMap == null) roundMap = Minimap.Round(minimaps[fl], ppos);
+            GUI.color = Color.white;
+            GUI.DrawTexture(mr, roundMap);
+            // coéquipiers proches : un point de couleur chacun
             int ci = 0;
             foreach (var rp in remotes.Values)
             {
                 if (rp == null) continue;
                 var col = TeamColors[++ci % TeamColors.Length];
-                bool same = Tower.FloorOf(rp.transform.position.y) == fl;
+                if (Tower.FloorOf(rp.transform.position.y) != fl) continue;
                 if (!rp.alive) col = Color.gray;
-                col.a = same ? 1f : 0.35f;
-                float S = Tower.N * Tower.Cell;
-                float px = mr.x + rp.transform.position.x / S * mr.width, py = mr.y + (1f - rp.transform.position.z / S) * mr.height;
+                var pt = Minimap.RoundPoint(mr, ppos, rp.transform.position);
+                if (pt == null) continue;
                 GUI.color = col;
-                GUI.DrawTexture(new Rect(px - 4, py - 4, 8, 8), Texture2D.whiteTexture);
+                GUI.DrawTexture(new Rect(pt.Value.x - 4, pt.Value.y - 4, 8, 8), Texture2D.whiteTexture);
             }
+            // moi, au centre, avec la direction du regard
+            float yawR = player.transform.eulerAngles.y * Mathf.Deg2Rad;
+            var dir = new Vector2(Mathf.Sin(yawR), -Mathf.Cos(yawR));
+            GUI.color = new Color(1f, 0.85f, 0.4f, 0.9f);
+            for (int i = 4; i < 13; i++) GUI.DrawTexture(new Rect(mr.center.x + dir.x * i - 1, mr.center.y + dir.y * i - 1, 2, 2), Texture2D.whiteTexture);
+            GUI.color = new Color(1f, 0.3f, 0.2f);
+            GUI.DrawTexture(new Rect(mr.center.x - 4, mr.center.y - 4, 8, 8), Texture2D.whiteTexture);
             DrawNameTags(w, h);
-            GUI.color = new Color(0.7f, 0.7f, 0.7f, 0.8f);
-            GUI.Label(new Rect(mr.x, mr.y - 26, ms, 24), fl == Tower.Floors ? "Plan — héliport en vert" : "Plan — escalier en vert", small);
+            // barre de vie du boss quand on est sur le toit
+            if (fl == Tower.Floors && boss != null && boss.Alive)
+            {
+                float bw = w * 0.4f, bx = (w - bw) / 2f;
+                GUI.color = new Color(0.9f, 0.85f, 0.8f, 0.9f);
+                GUI.Label(new Rect(0, 46, w, 26), "ARAIGNÉE GÉANTE", center);
+                GUI.color = new Color(0, 0, 0, 0.6f);
+                GUI.DrawTexture(new Rect(bx, 76, bw, 10), Texture2D.whiteTexture);
+                GUI.color = new Color(0.75f, 0.05f, 0.05f, 0.95f);
+                GUI.DrawTexture(new Rect(bx, 76, bw * Mathf.Clamp01(boss.Hp / (float)Mathf.Max(1, boss.maxHp)), 10), Texture2D.whiteTexture);
+            }
+            GUI.color = new Color(0.85f, 0.85f, 0.8f, 0.85f);
 
             string itemTxt = player.item == 0 ? "Lampe de poche" : $"Pistolet   {player.mag} / {player.spare}" + (player.reloading ? "  (rechargement…)" : "");
             GUI.Label(new Rect(20, h - 70, 500, 30), itemTxt, small);
@@ -807,6 +843,9 @@ namespace HorrorTower
                 if (Event.current.type == EventType.Repaint) shownPrompt = true;
             }
         }
+
+        Texture2D roundMap;
+        Monster boss;
 
         static readonly Color[] TeamColors = { new Color(1f, 0.3f, 0.2f), new Color(0.3f, 0.7f, 1f), new Color(0.4f, 1f, 0.4f), new Color(1f, 0.85f, 0.2f) };
 

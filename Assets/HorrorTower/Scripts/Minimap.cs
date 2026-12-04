@@ -88,6 +88,63 @@ namespace HorrorTower
             return tex;
         }
 
+        // ---------- mini-carte ronde centrée sur le joueur ----------
+        public const int RoundPx = 200;           // diamètre à l'écran
+        public const float RoundRadius = 22f;     // mètres visibles autour du joueur
+        static Texture2D roundTex;
+        static Color32[] roundPx;
+        static readonly System.Collections.Generic.Dictionary<Texture2D, Color32[]> srcCache = new();
+
+        /// <summary>Remplit une texture ronde avec la portion du plan autour du joueur.</summary>
+        public static Texture2D Round(Texture2D map, Vector3 center)
+        {
+            if (roundTex == null)
+            {
+                roundTex = new Texture2D(RoundPx, RoundPx, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+                roundPx = new Color32[RoundPx * RoundPx];
+            }
+            if (!srcCache.TryGetValue(map, out var src)) { src = map.GetPixels32(); srcCache[map] = src; }
+            float S = Tower.N * Tower.Cell;
+            float half = RoundPx / 2f;
+            var outside = new Color32(0, 0, 0, 0);
+            var ring = new Color32(120, 125, 130, 230);
+            var fog = new Color32(8, 9, 11, 200);
+            for (int y = 0; y < RoundPx; y++)
+                for (int x = 0; x < RoundPx; x++)
+                {
+                    float dx = (x + 0.5f - half) / half, dy = (y + 0.5f - half) / half;
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    Color32 c;
+                    if (d > 1f) c = outside;
+                    else if (d > 0.965f) c = ring;
+                    else
+                    {
+                        float wx = center.x + dx * RoundRadius, wz = center.z + dy * RoundRadius;
+                        if (wx < 0 || wz < 0 || wx >= S || wz >= S) c = fog;
+                        else
+                        {
+                            int sx = Mathf.Clamp((int)(wx / S * Size), 0, Size - 1), sy = Mathf.Clamp((int)(wz / S * Size), 0, Size - 1);
+                            c = src[sy * Size + sx];
+                            // les bords s'estompent dans le noir
+                            byte a = (byte)(c.a * Mathf.Clamp01((1f - d) * 6f));
+                            c.a = a;
+                        }
+                    }
+                    roundPx[y * RoundPx + x] = c;
+                }
+            roundTex.SetPixels32(roundPx);
+            roundTex.Apply(false);
+            return roundTex;
+        }
+
+        /// <summary>Position à l'écran d'un point du monde sur la mini-carte ronde (null si hors du cercle).</summary>
+        public static Vector2? RoundPoint(Rect r, Vector3 center, Vector3 world)
+        {
+            float dx = (world.x - center.x) / RoundRadius, dz = (world.z - center.z) / RoundRadius;
+            if (dx * dx + dz * dz > 0.9f) return null;
+            return new Vector2(r.center.x + dx * r.width / 2f, r.center.y - dz * r.height / 2f);
+        }
+
         /// <summary>Dessine la carte et le joueur dans le coin inférieur droit.</summary>
         public static void Draw(Texture2D map, Rect r, Vector3 playerPos, float yaw, bool exitBlink)
         {
